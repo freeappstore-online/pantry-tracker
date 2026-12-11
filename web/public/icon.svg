@@ -1,1 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="64" fill="#2563eb"/><path d="M160 160h192v48H208v48h120v48H208v48h-48z" fill="white"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect width="100" height="100" rx="22" fill="#16a34a"/>
+  <!-- Fridge body -->
+  <rect x="22" y="14" width="56" height="72" rx="8" fill="white" opacity="0.95"/>
+  <!-- Fridge divider -->
+  <rect x="22" y="46" width="56" height="3" fill="#16a34a" opacity="0.4"/>
+  <!-- Fridge handle top -->
+  <rect x="38" y="22" width="4" height="18" rx="2" fill="#16a34a" opacity="0.5"/>
+  <!-- Fridge handle bottom -->
+  <rect x="38" y="52" width="4" height="14" rx="2" fill="#16a34a" opacity="0.5"/>
+  <!-- Shopping cart icon small -->
+  <text x="50" y="80" text-anchor="middle" font-size="18" fill="#16a34a" opacity="0.7">🛒</text>
+</svg>
