@@ -1,0 +1,21 @@
+{
+  "name": "pantry-tracker",
+  "private": true,
+  "packageManager": "pnpm@10.30.3",
+  "engines": {
+    "node": ">=22"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "sharp"
+    ]
+  },
+  "scripts": {
+    "dev": "pnpm --filter @pantry-tracker/web dev",
+    "build": "pnpm --filter @pantry-tracker/web build",
+    "preview": "pnpm --filter @pantry-tracker/web preview",
+    "typecheck": "pnpm --filter @pantry-tracker/web exec tsc -b",
+    "test": "pnpm --filter @pantry-tracker/web test"
+  }
+}
