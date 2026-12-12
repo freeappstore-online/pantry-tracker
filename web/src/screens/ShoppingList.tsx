@@ -52,12 +52,9 @@ export default function ShoppingList({ items, onSave }: Props) {
     const result = onSave(updated);
     if (result.ok) {
       setChecked(new Set());
-      toast.show(
-        `${checked.size} item${checked.size > 1 ? "s" : ""} marked as restocked!`,
-        { variant: "success" }
-      );
+      toast.show(`${checked.size} item${checked.size !== 1 ? "s" : ""} marked as restocked`, { variant: "success" });
     } else {
-      toast.show("Failed to save", { variant: "error" });
+      toast.show(result.reason ?? "Could not update items", { variant: "error" });
     }
   }, [checked, safeItems, onSave, toast]);
 
@@ -65,119 +62,104 @@ export default function ShoppingList({ items, onSave }: Props) {
     setChecked(new Set());
   }, []);
 
-  const grouped = useMemo(() => {
-    const groups: Record<string, PantryItem[]> = {};
-    for (const item of needToBuy) {
-      if (!groups[item.category]) groups[item.category] = [];
-      groups[item.category].push(item);
+  const handleSelectAll = useCallback(() => {
+    if (checked.size === needToBuy.length) {
+      setChecked(new Set());
+    } else {
+      setChecked(new Set(needToBuy.map((i) => i.id)));
     }
-    return groups;
-  }, [needToBuy]);
+  }, [checked, needToBuy]);
 
-  const categoryLabels: Record<string, string> = {
-    fridge: "🧊 Fridge",
-    freezer: "❄️ Freezer",
-    pantry: "🥫 Pantry",
-    other: "📦 Other",
-  };
+  const allSelected = needToBuy.length > 0 && checked.size === needToBuy.length;
 
   return (
-    <div className="screen-content">
-      <PageHeader title="Shopping List" />
+    <div className="p-4 max-w-2xl mx-auto space-y-4 pb-8">
+      {/* visually hidden — keeps focus management for a11y */}
+      <div className="sr-only">
+        <PageHeader title="Shopping List" />
+      </div>
 
       {needToBuy.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 px-6 text-center">
-          <span className="text-5xl mb-4">✅</span>
-          <p className="text-[var(--ink)] font-semibold text-lg mb-1">All stocked up!</p>
-          <p className="text-[var(--muted)] text-sm">
-            Items marked as low or out of stock will appear here automatically.
+        <div className="rounded-2xl border border-dashed border-[var(--line)] bg-[var(--paper)] p-10 text-center space-y-2">
+          <p className="text-4xl">✅</p>
+          <p className="font-semibold text-[var(--ink)]">All stocked up!</p>
+          <p className="text-sm text-[var(--muted)]">
+            Items marked low, out of stock, or flagged to buy will appear here.
           </p>
         </div>
       ) : (
         <>
-          {/* Summary bar */}
-          <div className="mx-4 mb-4 p-3 rounded-xl bg-[var(--panel)] flex items-center justify-between gap-3 flex-wrap">
-            <p className="text-sm text-[var(--muted)]">
-              <span className="font-bold text-[var(--ink)]">{needToBuy.length}</span> item
-              {needToBuy.length !== 1 ? "s" : ""} to buy
-              {checked.size > 0 && (
-                <span className="ml-1 text-[var(--accent)] font-semibold">
-                  · {checked.size} checked
-                </span>
-              )}
-            </p>
+          {/* Toolbar */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={handleSelectAll}
+              className="px-3 py-2 rounded-xl text-sm font-medium bg-[var(--panel)] text-[var(--ink)] hover:bg-[var(--line)] transition-colors min-h-[44px]"
+              aria-pressed={allSelected}
+            >
+              {allSelected ? "Deselect all" : "Select all"}
+            </button>
             {checked.size > 0 && (
-              <div className="flex gap-2">
+              <>
+                <button
+                  onClick={handleMarkBought}
+                  className="px-3 py-2 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white hover:opacity-90 transition-opacity min-h-[44px]"
+                >
+                  ✅ Mark {checked.size} bought
+                </button>
                 <button
                   onClick={handleClearBought}
-                  className="text-xs px-3 py-1.5 rounded-lg border border-[var(--line)] text-[var(--muted)] hover:bg-[var(--line)] transition-colors"
+                  className="px-3 py-2 rounded-xl text-sm font-medium bg-[var(--panel)] text-[var(--muted)] hover:bg-[var(--line)] transition-colors min-h-[44px]"
                 >
                   Clear
                 </button>
-                <button
-                  onClick={handleMarkBought}
-                  className="text-xs px-3 py-1.5 rounded-lg bg-green-500 text-white font-semibold hover:bg-green-600 transition-colors"
-                >
-                  Mark Restocked
-                </button>
-              </div>
+              </>
             )}
+            <span className="ml-auto text-sm text-[var(--muted)]" aria-live="polite">
+              {needToBuy.length} item{needToBuy.length !== 1 ? "s" : ""}
+            </span>
           </div>
 
-          {/* Grouped list */}
-          <div className="px-4 pb-24 flex flex-col gap-5">
-            {Object.entries(grouped).map(([cat, catItems]) => (
-              <div key={cat}>
-                <p className="text-xs font-bold uppercase tracking-widest text-[var(--muted)] mb-2 px-1">
-                  {categoryLabels[cat] ?? cat}
-                </p>
-                <div className="flex flex-col gap-2">
-                  {catItems.map((item) => (
-                    <label
-                      key={item.id}
-                      className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
-                        checked.has(item.id)
-                          ? "border-green-400 bg-green-50 dark:bg-green-900/20 opacity-60"
-                          : "border-[var(--line)] bg-[var(--paper)] hover:border-[var(--accent)]"
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked.has(item.id)}
-                        onChange={() => handleCheck(item.id)}
-                        className="w-5 h-5 rounded accent-[var(--accent)] cursor-pointer flex-shrink-0"
-                        aria-label={`Mark ${item.name} as bought`}
-                      />
-                      <div className="flex-1 min-w-0">
-                        <p
-                          className={`font-semibold text-sm ${
-                            checked.has(item.id)
-                              ? "line-through text-[var(--muted)]"
-                              : "text-[var(--ink)]"
-                          }`}
-                        >
-                          {item.name}
-                        </p>
-                        {item.quantity && (
-                          <p className="text-xs text-[var(--muted)] mt-0.5">{item.quantity}</p>
-                        )}
-                        {item.note && (
-                          <p className="text-xs text-[var(--muted)] mt-0.5 italic">{item.note}</p>
-                        )}
-                      </div>
-                      <span
-                        className={`text-xs font-bold px-2 py-0.5 rounded-full uppercase flex-shrink-0 ${
-                          STOCK_BADGE[item.stock] ?? "bg-[var(--panel)] text-[var(--muted)]"
-                        }`}
-                      >
+          {/* List */}
+          <ul className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] divide-y divide-[var(--line)]" aria-label="Shopping list">
+            {needToBuy.map((item) => {
+              const isChecked = checked.has(item.id);
+              return (
+                <li key={item.id}>
+                  <label
+                    className={`flex items-center gap-3 px-4 py-3.5 cursor-pointer select-none transition-colors min-h-[56px] ${
+                      isChecked ? "bg-[var(--panel)]" : "hover:bg-[var(--panel)]"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => handleCheck(item.id)}
+                      className="w-5 h-5 shrink-0 rounded accent-[var(--accent)]"
+                      aria-label={`Mark ${item.name} as bought`}
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className={`font-medium truncate ${isChecked ? "line-through text-[var(--muted)]" : "text-[var(--ink)]"}`}>
+                        {item.name}
+                      </p>
+                      {item.quantity && (
+                        <p className="text-xs text-[var(--muted)] truncate">{item.quantity}</p>
+                      )}
+                    </div>
+                    {item.stock !== "full" && (
+                      <span className={`shrink-0 text-xs font-semibold px-2 py-0.5 rounded-full ${STOCK_BADGE[item.stock] ?? ""}`}>
                         {item.stock}
                       </span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
+                    )}
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+
+          {/* Hint */}
+          <p className="text-xs text-[var(--muted)] text-center">
+            Tick items as you shop, then tap "Mark bought" to restock them.
+          </p>
         </>
       )}
     </div>

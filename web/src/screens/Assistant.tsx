@@ -79,16 +79,15 @@ interface Props {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function Assistant({ items, onSave }: Props) {
-  const auth = useAuth(fas);
+  const auth  = useAuth(fas);
   const toast = useToast();
 
-  const [active, setActive] = useState(false);
+  const [active, setActive]       = useState(false);
   const [connState, setConnState] = useState<string>("disconnected");
-  const [log, setLog] = useState<LogEntry[]>([]);
+  const [log, setLog]             = useState<LogEntry[]>([]);
   const abortRef = useRef<AbortController | null>(null);
   const closeRef = useRef<(() => void) | null>(null);
 
-  // Stable ref so the receiver always sees the latest item list
   const itemsRef = useRef<PantryItem[]>(items);
   useEffect(() => { itemsRef.current = items; }, [items]);
 
@@ -99,15 +98,12 @@ export default function Assistant({ items, onSave }: Props) {
     ]);
   }, []);
 
-  // ── Apply a validated command ─────────────────────────────────────────────
   const applyCommand = useCallback((cmd: AiCommand): string => {
     const current = [...itemsRef.current];
 
     switch (cmd.action) {
       case "add_item": {
-        const exists = current.find(
-          (i) => i.name.toLowerCase() === cmd.name.toLowerCase()
-        );
+        const exists = current.find((i) => i.name.toLowerCase() === cmd.name.toLowerCase());
         if (exists) throw new Error(`Item "${cmd.name}" already exists`);
         const newItem: PantryItem = {
           id: `item-${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -123,11 +119,8 @@ export default function Assistant({ items, onSave }: Props) {
         if (!result.ok) throw new Error(result.reason ?? "Save failed");
         return `Added "${cmd.name}"`;
       }
-
       case "update_stock": {
-        const idx = current.findIndex(
-          (i) => i.name.toLowerCase() === cmd.name.toLowerCase()
-        );
+        const idx = current.findIndex((i) => i.name.toLowerCase() === cmd.name.toLowerCase());
         if (idx === -1) throw new Error(`Item "${cmd.name}" not found`);
         const updated = current.map((i, n) =>
           n === idx ? { ...i, stock: cmd.stock, updatedAt: Date.now() } : i
@@ -136,11 +129,8 @@ export default function Assistant({ items, onSave }: Props) {
         if (!result.ok) throw new Error(result.reason ?? "Save failed");
         return `Updated "${cmd.name}" stock to ${cmd.stock}`;
       }
-
       case "mark_need_to_buy": {
-        const idx = current.findIndex(
-          (i) => i.name.toLowerCase() === cmd.name.toLowerCase()
-        );
+        const idx = current.findIndex((i) => i.name.toLowerCase() === cmd.name.toLowerCase());
         if (idx === -1) throw new Error(`Item "${cmd.name}" not found`);
         const val = cmd.value !== false;
         const updated = current.map((i, n) =>
@@ -150,26 +140,18 @@ export default function Assistant({ items, onSave }: Props) {
         if (!result.ok) throw new Error(result.reason ?? "Save failed");
         return `"${cmd.name}" ${val ? "added to" : "removed from"} shopping list`;
       }
-
       case "mark_restocked": {
-        const idx = current.findIndex(
-          (i) => i.name.toLowerCase() === cmd.name.toLowerCase()
-        );
+        const idx = current.findIndex((i) => i.name.toLowerCase() === cmd.name.toLowerCase());
         if (idx === -1) throw new Error(`Item "${cmd.name}" not found`);
         const updated = current.map((i, n) =>
-          n === idx
-            ? { ...i, stock: "full" as const, needToBuy: false, updatedAt: Date.now() }
-            : i
+          n === idx ? { ...i, stock: "full" as const, needToBuy: false, updatedAt: Date.now() } : i
         );
         const result = onSave(updated);
         if (!result.ok) throw new Error(result.reason ?? "Save failed");
         return `"${cmd.name}" marked as restocked`;
       }
-
       case "delete_item": {
-        const idx = current.findIndex(
-          (i) => i.name.toLowerCase() === cmd.name.toLowerCase()
-        );
+        const idx = current.findIndex((i) => i.name.toLowerCase() === cmd.name.toLowerCase());
         if (idx === -1) throw new Error(`Item "${cmd.name}" not found`);
         const updated = current.filter((_, n) => n !== idx);
         const result = onSave(updated);
@@ -179,7 +161,6 @@ export default function Assistant({ items, onSave }: Props) {
     }
   }, [onSave]);
 
-  // ── Start live session ────────────────────────────────────────────────────
   const handleConnect = useCallback(async () => {
     if (active) return;
     setActive(true);
@@ -196,10 +177,8 @@ export default function Assistant({ items, onSave }: Props) {
         {
           onState: (state) => {
             setConnState(state);
-            if (state === "open")
-              addLog("info", "Session open — AI assistant can now send commands");
-            if (state === "closed")
-              addLog("info", "Session closed");
+            if (state === "open")  addLog("info", "Session open — AI assistant can now send commands");
+            if (state === "closed") addLog("info", "Session closed");
           },
           onError: (err) => {
             addLog("error", `Connection error: ${err.message ?? String(err)}`);
@@ -211,7 +190,7 @@ export default function Assistant({ items, onSave }: Props) {
             } catch (e) {
               const msg = e instanceof Error ? e.message : String(e);
               addLog("error", `Invalid command: ${msg}`);
-              throw e; // re-throw → SDK sends NACK
+              throw e;
             }
             try {
               const summary = applyCommand(cmd);
@@ -220,7 +199,7 @@ export default function Assistant({ items, onSave }: Props) {
             } catch (e) {
               const msg = e instanceof Error ? e.message : String(e);
               addLog("error", `Command failed: ${msg}`);
-              throw e; // re-throw → SDK sends NACK
+              throw e;
             }
           },
         },
@@ -235,7 +214,6 @@ export default function Assistant({ items, onSave }: Props) {
     }
   }, [active, addLog, applyCommand, toast]);
 
-  // ── Stop live session ─────────────────────────────────────────────────────
   const handleDisconnect = useCallback(() => {
     abortRef.current?.abort();
     closeRef.current?.();
@@ -246,24 +224,23 @@ export default function Assistant({ items, onSave }: Props) {
     addLog("info", "Session stopped");
   }, [addLog]);
 
-  // Clean up on unmount
   useEffect(() => () => {
     abortRef.current?.abort();
     closeRef.current?.();
   }, []);
 
-  // ── Render ────────────────────────────────────────────────────────────────
+  // ── Sign-in gate ──────────────────────────────────────────────────────────
 
   if (!auth.user) {
     return (
       <div className="p-4 max-w-lg mx-auto">
-        <PageHeader title="AI Assistant" />
+        <div className="sr-only"><PageHeader title="AI Assistant" /></div>
         <SignInPrompt app={fas} action="use the AI assistant" />
       </div>
     );
   }
 
-  const isOpen = connState === "open";
+  const isOpen       = connState === "open";
   const isConnecting = connState === "connecting";
 
   const stateDot = isOpen
@@ -272,34 +249,30 @@ export default function Assistant({ items, onSave }: Props) {
     ? "bg-amber-400 animate-pulse"
     : "bg-[var(--muted)]";
 
-  const stateLabel = isOpen
-    ? "Connected"
-    : isConnecting
-    ? "Connecting…"
-    : "Disconnected";
+  const stateLabel = isOpen ? "Connected" : isConnecting ? "Connecting…" : "Disconnected";
 
   return (
-    <div className="p-4 max-w-2xl mx-auto space-y-6">
-      <PageHeader title="AI Assistant" />
+    <div className="p-4 max-w-2xl mx-auto space-y-4 pb-8">
+      <div className="sr-only"><PageHeader title="AI Assistant" /></div>
 
       {/* Session card */}
-      <div className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-5 space-y-4">
-        <div className="flex items-center justify-between gap-3">
+      <div className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <span className={`w-2.5 h-2.5 rounded-full ${stateDot}`} aria-hidden="true" />
+            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${stateDot}`} aria-hidden="true" />
             <span className="font-semibold text-[var(--ink)]">{stateLabel}</span>
           </div>
           {active ? (
             <button
               onClick={handleDisconnect}
-              className="px-4 py-2 rounded-xl text-sm font-semibold bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300 hover:bg-red-200 dark:hover:bg-red-900/60 transition-colors"
+              className="px-4 py-2.5 rounded-xl text-sm font-semibold bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300 hover:bg-red-200 dark:hover:bg-red-900/60 transition-colors min-h-[44px]"
             >
               Stop session
             </button>
           ) : (
             <button
               onClick={handleConnect}
-              className="px-4 py-2 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white hover:opacity-90 transition-opacity"
+              className="px-4 py-2.5 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white hover:opacity-90 transition-opacity min-h-[44px]"
             >
               Start session
             </button>
@@ -307,42 +280,36 @@ export default function Assistant({ items, onSave }: Props) {
         </div>
 
         <p className="text-sm text-[var(--muted)] leading-relaxed">
-          When a session is active your AI assistant can send commands to this app on your
-          behalf. Both this app and your assistant must be signed into the same account at
-          the same time. No data is stored on any server — the channel is a live relay only.
+          When a session is active your AI assistant can send commands to this app on your behalf.
+          Both this app and your assistant must be signed into the same account at the same time.
+          No data is stored on any server — the channel is a live relay only.
         </p>
 
-        {/* Topic for the assistant to reference */}
         <div className="rounded-xl bg-[var(--panel)] p-3 space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
-            Session topic
-          </p>
-          <code className="text-sm font-mono text-[var(--ink)] break-all select-all">
-            pantry-ai-assistant
-          </code>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Session topic</p>
+          <code className="block text-sm font-mono text-[var(--ink)] break-all select-all">pantry-ai-assistant</code>
           <p className="text-xs text-[var(--muted)]">
-            Tell your assistant to connect to this topic in the{" "}
-            <strong>pantry-tracker</strong> app.
+            Tell your assistant to connect to this topic in the <strong>pantry-tracker</strong> app.
           </p>
         </div>
       </div>
 
       {/* Supported commands */}
-      <div className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-5 space-y-3">
+      <div className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-4 sm:p-5 space-y-3">
         <h2 className="font-semibold text-[var(--ink)]">Supported commands</h2>
         <p className="text-sm text-[var(--muted)]">
-          Your assistant sends JSON over the live session with an <code className="font-mono text-xs">action</code> field:
+          Your assistant sends JSON over the live session with an <code className="font-mono text-xs bg-[var(--panel)] px-1 py-0.5 rounded">action</code> field:
         </p>
         <div className="space-y-2">
           {[
             { action: "add_item",         desc: "Add a new item (name, category, stock, quantity, note)" },
-            { action: "update_stock",     desc: "Change an item's stock level (full / low / out)" },
-            { action: "mark_need_to_buy", desc: "Add or remove an item from the shopping list" },
-            { action: "mark_restocked",   desc: "Mark an item as full and clear from shopping list" },
+            { action: "update_stock",     desc: "Change stock level (full / low / out)" },
+            { action: "mark_need_to_buy", desc: "Add or remove from the shopping list" },
+            { action: "mark_restocked",   desc: "Mark full + clear from shopping list" },
             { action: "delete_item",      desc: "Remove an item by name" },
           ].map(({ action, desc }) => (
-            <div key={action} className="flex gap-3 items-start">
-              <code className="shrink-0 text-xs font-mono bg-[var(--panel)] text-[var(--accent)] rounded-lg px-2 py-1 mt-0.5">
+            <div key={action} className="flex flex-wrap gap-2 items-start">
+              <code className="shrink-0 text-xs font-mono bg-[var(--panel)] text-[var(--accent)] rounded-lg px-2 py-1">
                 {action}
               </code>
               <span className="text-sm text-[var(--muted)]">{desc}</span>
@@ -352,13 +319,13 @@ export default function Assistant({ items, onSave }: Props) {
       </div>
 
       {/* Activity log */}
-      <div className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-5 space-y-3">
-        <div className="flex items-center justify-between">
+      <div className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-4 sm:p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
           <h2 className="font-semibold text-[var(--ink)]">Activity log</h2>
           {log.length > 0 && (
             <button
               onClick={() => setLog([])}
-              className="text-xs text-[var(--muted)] hover:text-[var(--ink)] transition-colors"
+              className="text-xs text-[var(--muted)] hover:text-[var(--ink)] transition-colors min-h-[36px] px-2"
             >
               Clear
             </button>
@@ -371,7 +338,7 @@ export default function Assistant({ items, onSave }: Props) {
           </p>
         ) : (
           <ul
-            className="space-y-1.5 max-h-72 overflow-y-auto"
+            className="space-y-1.5 max-h-64 overflow-y-auto"
             aria-label="Command log"
             aria-live="polite"
           >
@@ -386,10 +353,10 @@ export default function Assistant({ items, onSave }: Props) {
                     : "bg-[var(--panel)] text-[var(--muted)]"
                 }`}
               >
-                <span className="shrink-0 text-xs font-mono pt-0.5 opacity-60">
+                <span className="shrink-0 text-xs font-mono pt-0.5 opacity-60 whitespace-nowrap">
                   {new Date(entry.ts).toLocaleTimeString()}
                 </span>
-                <span>{entry.text}</span>
+                <span className="break-words min-w-0">{entry.text}</span>
               </li>
             ))}
           </ul>
