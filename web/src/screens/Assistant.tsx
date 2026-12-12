@@ -8,11 +8,11 @@ import type { PantryItem, Category, StockLevel } from "../types";
 // ── Command schema ────────────────────────────────────────────────────────────
 
 type AiCommand =
-  | { action: "add_item";       name: string; category?: Category; stock?: StockLevel; quantity?: string; note?: string }
-  | { action: "update_stock";   name: string; stock: StockLevel }
+  | { action: "add_item";         name: string; category?: Category; stock?: StockLevel; quantity?: string; note?: string }
+  | { action: "update_stock";     name: string; stock: StockLevel }
   | { action: "mark_need_to_buy"; name: string; value?: boolean }
-  | { action: "mark_restocked"; name: string }
-  | { action: "delete_item";    name: string };
+  | { action: "mark_restocked";   name: string }
+  | { action: "delete_item";      name: string };
 
 function isCategory(v: unknown): v is Category {
   return v === "fridge" || v === "pantry" || v === "freezer" || v === "other";
@@ -88,7 +88,7 @@ export default function Assistant({ items, onSave }: Props) {
   const abortRef = useRef<AbortController | null>(null);
   const closeRef = useRef<(() => void) | null>(null);
 
-  // Stable items ref so the receiver always sees the latest list
+  // Stable ref so the receiver always sees the latest item list
   const itemsRef = useRef<PantryItem[]>(items);
   useEffect(() => { itemsRef.current = items; }, [items]);
 
@@ -99,7 +99,7 @@ export default function Assistant({ items, onSave }: Props) {
     ]);
   }, []);
 
-  // ── Apply a validated command to the item list ──────────────────────────────
+  // ── Apply a validated command ─────────────────────────────────────────────
   const applyCommand = useCallback((cmd: AiCommand): string => {
     const current = [...itemsRef.current];
 
@@ -157,7 +157,9 @@ export default function Assistant({ items, onSave }: Props) {
         );
         if (idx === -1) throw new Error(`Item "${cmd.name}" not found`);
         const updated = current.map((i, n) =>
-          n === idx ? { ...i, stock: "full" as const, needToBuy: false, updatedAt: Date.now() } : i
+          n === idx
+            ? { ...i, stock: "full" as const, needToBuy: false, updatedAt: Date.now() }
+            : i
         );
         const result = onSave(updated);
         if (!result.ok) throw new Error(result.reason ?? "Save failed");
@@ -177,7 +179,7 @@ export default function Assistant({ items, onSave }: Props) {
     }
   }, [onSave]);
 
-  // ── Start live session ──────────────────────────────────────────────────────
+  // ── Start live session ────────────────────────────────────────────────────
   const handleConnect = useCallback(async () => {
     if (active) return;
     setActive(true);
@@ -194,8 +196,10 @@ export default function Assistant({ items, onSave }: Props) {
         {
           onState: (state) => {
             setConnState(state);
-            if (state === "open") addLog("info", "Session open — AI assistant can now send commands");
-            if (state === "closed") addLog("info", "Session closed");
+            if (state === "open")
+              addLog("info", "Session open — AI assistant can now send commands");
+            if (state === "closed")
+              addLog("info", "Session closed");
           },
           onError: (err) => {
             addLog("error", `Connection error: ${err.message ?? String(err)}`);
@@ -207,7 +211,7 @@ export default function Assistant({ items, onSave }: Props) {
             } catch (e) {
               const msg = e instanceof Error ? e.message : String(e);
               addLog("error", `Invalid command: ${msg}`);
-              throw e; // must re-throw so SDK sends NACK
+              throw e; // re-throw → SDK sends NACK
             }
             try {
               const summary = applyCommand(cmd);
@@ -216,7 +220,7 @@ export default function Assistant({ items, onSave }: Props) {
             } catch (e) {
               const msg = e instanceof Error ? e.message : String(e);
               addLog("error", `Command failed: ${msg}`);
-              throw e; // must re-throw so SDK sends NACK
+              throw e; // re-throw → SDK sends NACK
             }
           },
         },
@@ -231,7 +235,7 @@ export default function Assistant({ items, onSave }: Props) {
     }
   }, [active, addLog, applyCommand, toast]);
 
-  // ── Stop live session ───────────────────────────────────────────────────────
+  // ── Stop live session ─────────────────────────────────────────────────────
   const handleDisconnect = useCallback(() => {
     abortRef.current?.abort();
     closeRef.current?.();
@@ -248,13 +252,13 @@ export default function Assistant({ items, onSave }: Props) {
     closeRef.current?.();
   }, []);
 
-  // ── Render ──────────────────────────────────────────────────────────────────
+  // ── Render ────────────────────────────────────────────────────────────────
 
   if (!auth.user) {
     return (
       <div className="p-4 max-w-lg mx-auto">
         <PageHeader title="AI Assistant" />
-        <SignInPrompt fas={fas} action="use the AI assistant" />
+        <SignInPrompt app={fas} action="use the AI assistant" />
       </div>
     );
   }
@@ -268,7 +272,11 @@ export default function Assistant({ items, onSave }: Props) {
     ? "bg-amber-400 animate-pulse"
     : "bg-[var(--muted)]";
 
-  const stateLabel = isOpen ? "Connected" : isConnecting ? "Connecting…" : "Disconnected";
+  const stateLabel = isOpen
+    ? "Connected"
+    : isConnecting
+    ? "Connecting…"
+    : "Disconnected";
 
   return (
     <div className="p-4 max-w-2xl mx-auto space-y-6">
@@ -299,19 +307,22 @@ export default function Assistant({ items, onSave }: Props) {
         </div>
 
         <p className="text-sm text-[var(--muted)] leading-relaxed">
-          When a session is active your AI assistant can send commands to this app on your behalf.
-          Both this app and your assistant must be signed into the same account at the same time.
-          No data is stored on any server — the channel is a live relay only.
+          When a session is active your AI assistant can send commands to this app on your
+          behalf. Both this app and your assistant must be signed into the same account at
+          the same time. No data is stored on any server — the channel is a live relay only.
         </p>
 
-        {/* Topic for the assistant to connect to */}
+        {/* Topic for the assistant to reference */}
         <div className="rounded-xl bg-[var(--panel)] p-3 space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Session topic</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+            Session topic
+          </p>
           <code className="text-sm font-mono text-[var(--ink)] break-all select-all">
             pantry-ai-assistant
           </code>
           <p className="text-xs text-[var(--muted)]">
-            Tell your assistant to connect to this topic in the <strong>pantry-tracker</strong> app.
+            Tell your assistant to connect to this topic in the{" "}
+            <strong>pantry-tracker</strong> app.
           </p>
         </div>
       </div>
@@ -320,15 +331,15 @@ export default function Assistant({ items, onSave }: Props) {
       <div className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-5 space-y-3">
         <h2 className="font-semibold text-[var(--ink)]">Supported commands</h2>
         <p className="text-sm text-[var(--muted)]">
-          Your assistant can send any of these JSON commands over the live session:
+          Your assistant sends JSON over the live session with an <code className="font-mono text-xs">action</code> field:
         </p>
         <div className="space-y-2">
           {[
-            { action: "add_item", desc: "Add a new item (name, category, stock, quantity, note)" },
-            { action: "update_stock", desc: "Change an item's stock level (full / low / out)" },
+            { action: "add_item",         desc: "Add a new item (name, category, stock, quantity, note)" },
+            { action: "update_stock",     desc: "Change an item's stock level (full / low / out)" },
             { action: "mark_need_to_buy", desc: "Add or remove an item from the shopping list" },
-            { action: "mark_restocked", desc: "Mark an item as full and remove from shopping list" },
-            { action: "delete_item", desc: "Remove an item by name" },
+            { action: "mark_restocked",   desc: "Mark an item as full and clear from shopping list" },
+            { action: "delete_item",      desc: "Remove an item by name" },
           ].map(({ action, desc }) => (
             <div key={action} className="flex gap-3 items-start">
               <code className="shrink-0 text-xs font-mono bg-[var(--panel)] text-[var(--accent)] rounded-lg px-2 py-1 mt-0.5">
@@ -359,7 +370,11 @@ export default function Assistant({ items, onSave }: Props) {
             No activity yet. Start a session and have your assistant send a command.
           </p>
         ) : (
-          <ul className="space-y-1.5 max-h-72 overflow-y-auto" aria-label="Command log" aria-live="polite">
+          <ul
+            className="space-y-1.5 max-h-72 overflow-y-auto"
+            aria-label="Command log"
+            aria-live="polite"
+          >
             {log.map((entry) => (
               <li
                 key={entry.id}

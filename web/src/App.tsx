@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { initApp } from "@freeappstore/sdk";
-import { type NavItem, Shell, SignInPrompt } from "@freeappstore/sdk/ui";
+import { type NavItem, Shell } from "@freeappstore/sdk/ui";
 import { loadItems, saveItems } from "./storage";
 import type { PantryItem } from "./types";
 import Overview from "./screens/Overview";
