@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "capabilities": {
+    "live": {
+      "version": "1.0.0",
+      "files": {
+        "web/src/fas-capabilities/live.ts": "be7ac7597bb61c46801a92897c2da6994c0bdc2eab2f2d9ede069390da578c60",
+        "fas-capabilities/live.md": "436df33789544f47fdaea27c9f40edd4bea165ff76646991791e6ad9094165bb"
+      },
+      "metadata": {
+        "transport": "sdk-live:account-private",
+        "activation": "explicit-both-devices",
+        "lifecycle": "abort-bound,unsubscribe,close",
+        "data": "ephemeral-no-offline-mailbox"
+      }
+    }
+  }
+}

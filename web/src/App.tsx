@@ -1,11 +1,12 @@
 import { useEffect, useState, useCallback } from "react";
 import { initApp } from "@freeappstore/sdk";
-import { type NavItem, Shell } from "@freeappstore/sdk/ui";
+import { type NavItem, Shell, SignInPrompt } from "@freeappstore/sdk/ui";
 import { loadItems, saveItems } from "./storage";
 import type { PantryItem } from "./types";
 import Overview from "./screens/Overview";
 import Pantry from "./screens/Pantry";
 import ShoppingList from "./screens/ShoppingList";
+import Assistant from "./screens/Assistant";
 
 // "pantry-tracker" is replaced by the CLI scaffold or deployment flow with this app's id.
 export const fas = initApp({ appId: "pantry-tracker" });
@@ -47,67 +48,65 @@ const NAV: NavItem[] = [
     title: "Shopping List — Pantry Tracker",
     icon: <Icon d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />,
   },
+  {
+    label: "Assistant",
+    href: "/assistant",
+    title: "AI Assistant — Pantry Tracker",
+    icon: <Icon d="M9.75 3.104v5.714a2.25 2.25 0 01-.659 1.591L5 14.5M9.75 3.104c-.251.023-.501.05-.75.082m.75-.082a24.301 24.301 0 014.5 0m0 0v5.714c0 .597.237 1.17.659 1.591L19.8 15M14.25 3.104c.251.023.501.05.75.082M19.8 15l-1.57.393A9.065 9.065 0 0112 15a9.065 9.065 0 00-6.23-.607L5 14.5m14.8.5-1.155 6.345a2.25 2.25 0 01-2.219 1.905H7.574a2.25 2.25 0 01-2.219-1.905L4.2 15m15.6 0H4.2" />,
+  },
 ];
 
-const ABOUT =
-  "Pantry Tracker helps you keep tabs on what's in your fridge, freezer and pantry. Mark items as full, low or out of stock, and they'll automatically appear on your shopping list. All data is saved locally on your device — nothing is sent to any server.";
+const ABOUT = `Pantry Tracker helps you keep on top of what's in your fridge, freezer and pantry. Track stock levels, build a shopping list automatically from low or out-of-stock items, and let your AI assistant update your pantry on your behalf via a live session.`;
+
+type Screen = "overview" | "pantry" | "buy" | "assistant";
+
+function pathToScreen(path: string): Screen {
+  if (path === "/pantry") return "pantry";
+  if (path === "/buy") return "buy";
+  if (path === "/assistant") return "assistant";
+  return "overview";
+}
 
 export default function App() {
-  const [path, setPath] = useState(() => window.location.pathname);
-  const [items, setItems] = useState<PantryItem[]>(() => {
-    try {
-      return loadItems();
-    } catch {
-      return [];
-    }
-  });
+  const [items, setItems] = useState<PantryItem[]>([]);
+  const [screen, setScreen] = useState<Screen>(() =>
+    pathToScreen(window.location.pathname)
+  );
 
   useEffect(() => {
-    const onPop = () => setPath(window.location.pathname);
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
+    setItems(loadItems());
   }, []);
 
   const navigate = useCallback((href: string) => {
-    window.history.pushState({}, "", href);
-    setPath(href);
+    setScreen(pathToScreen(href));
   }, []);
 
-  const handleSaveItems = useCallback(
+  const handleSave = useCallback(
     (updated: PantryItem[]): { ok: boolean; reason?: string } => {
       const result = saveItems(updated);
-      if (result.ok) {
-        setItems(updated);
-      }
+      if (result.ok) setItems(updated);
       return result;
     },
     []
   );
 
-  // Count items needing to buy for the nav badge
-  const buyCount = items.filter(
-    (i) => i.needToBuy || i.stock === "out" || i.stock === "low"
-  ).length;
-
-  const navWithBadge: NavItem[] = NAV.map((n) =>
-    n.href === "/buy" && buyCount > 0 ? { ...n, label: `Buy (${buyCount})` } : n
-  );
-
-  const screen = (() => {
-    if (path === "/pantry") return <Pantry items={items} onSave={handleSaveItems} />;
-    if (path === "/buy") return <ShoppingList items={items} onSave={handleSaveItems} />;
-    return <Overview items={items} />;
-  })();
+  const SCREENS: Record<Screen, React.ReactNode> = {
+    overview: <Overview items={items} />,
+    pantry: <Pantry items={items} onSave={handleSave} />,
+    buy: <ShoppingList items={items} onSave={handleSave} />,
+    assistant: <Assistant items={items} onSave={handleSave} />,
+  };
 
   return (
     <Shell
       app={fas}
       appName="Pantry Tracker"
-      nav={navWithBadge}
+      nav={NAV}
       onNavigate={navigate}
       about={ABOUT}
+      signIn
     >
-      {screen}
+      {SCREENS[screen]}
     </Shell>
   );
 }
