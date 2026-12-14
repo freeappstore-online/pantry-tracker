@@ -36,7 +36,7 @@ export default function Pantry({ items, onSave }: Props) {
     return (items ?? []).filter((item) => {
       const matchCat    = filter === "all" || item.category === filter;
       const matchStock  = stockFilter === "all" || item.stock === stockFilter;
-      const matchSearch = item.name.toLowerCase().includes(search.toLowerCase());
+      const matchSearch = item.name.toLowerCase().includes(search.trim().toLowerCase());
       return matchCat && matchStock && matchSearch;
     });
   }, [items, filter, stockFilter, search]);
@@ -125,7 +125,7 @@ export default function Pantry({ items, onSave }: Props) {
 
       {/* Filters — horizontally scrollable on mobile */}
       <div className="space-y-2">
-        <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 scrollbar-none" role="group" aria-label="Filter by category">
+        <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 scrollbar-hide" role="group" aria-label="Filter by category">
           {CATEGORIES.map((c) => (
             <button
               key={c.value}
@@ -141,7 +141,7 @@ export default function Pantry({ items, onSave }: Props) {
             </button>
           ))}
         </div>
-        <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 scrollbar-none" role="group" aria-label="Filter by stock level">
+        <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 scrollbar-hide" role="group" aria-label="Filter by stock level">
           {STOCK_FILTERS.map((s) => (
             <button
               key={s.value}

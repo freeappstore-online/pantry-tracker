@@ -1,7 +1,8 @@
 import { useEffect, useState, useCallback } from "react";
 import { initApp } from "@freeappstore/sdk";
 import { type NavItem, Shell } from "@freeappstore/sdk/ui";
-import { loadItems, saveItems } from "./storage";
+import { loadItems, saveItems, STORAGE_KEY } from "./storage";
+import { useRemoteAi } from "./useRemoteAi";
 import type { PantryItem } from "./types";
 import Overview from "./screens/Overview";
 import Pantry from "./screens/Pantry";
@@ -68,13 +69,18 @@ function pathToScreen(path: string): Screen {
 }
 
 export default function App() {
-  const [items, setItems] = useState<PantryItem[]>([]);
+  const [items, setItems] = useState<PantryItem[]>(loadItems);
   const [screen, setScreen] = useState<Screen>(() =>
     pathToScreen(window.location.pathname)
   );
 
+  // Another tab saved (key is null when storage was cleared): saving this tab's old copy would undo it
   useEffect(() => {
-    setItems(loadItems());
+    const reload = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY || e.key === null) setItems(loadItems());
+    };
+    window.addEventListener("storage", reload);
+    return () => window.removeEventListener("storage", reload);
   }, []);
 
   const navigate = useCallback((href: string) => {
@@ -90,11 +96,14 @@ export default function App() {
     []
   );
 
+  // Lives here, not in the Assistant screen, so the session survives moving between tabs
+  const remoteAi = useRemoteAi(fas, handleSave);
+
   const SCREENS: Record<Screen, React.ReactNode> = {
     overview: <Overview items={items} />,
     pantry: <Pantry items={items} onSave={handleSave} />,
     buy: <ShoppingList items={items} onSave={handleSave} />,
-    assistant: <Assistant items={items} onSave={handleSave} />,
+    assistant: <Assistant ai={remoteAi} />,
   };
 
   return (

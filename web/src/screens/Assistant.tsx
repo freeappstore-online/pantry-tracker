@@ -1,235 +1,33 @@
-import { useEffect, useRef, useState, useCallback } from "react";
-import { PageHeader, SignInPrompt, useToast } from "@freeappstore/sdk/ui";
+import { PageHeader, SignInPrompt } from "@freeappstore/sdk/ui";
 import { useAuth } from "@freeappstore/sdk/hooks";
 import { fas } from "../App";
-import { activateLive } from "../fas-capabilities/live";
-import type { PantryItem, Category, StockLevel } from "../types";
+import type { RemoteAi } from "../useRemoteAi";
 
-// ── Command schema ────────────────────────────────────────────────────────────
+const MCP_URL = "https://mcp.freeappstore.online/mcp";
+const GUIDE_URL = "https://freeappstore.online/connect-ai";
 
-type AiCommand =
-  | { action: "add_item";         name: string; category?: Category; stock?: StockLevel; quantity?: string; note?: string }
-  | { action: "update_stock";     name: string; stock: StockLevel }
-  | { action: "mark_need_to_buy"; name: string; value?: boolean }
-  | { action: "mark_restocked";   name: string }
-  | { action: "delete_item";      name: string };
+const ERRORS: Record<string, string> = {
+  idle_expired: "Stopped after two minutes without assistant activity. Connect again when you are ready.",
+  session_expired: "The session reached its time limit. Connect again to continue.",
+  session_revoked: "Access was stopped from the FreeAppStore console.",
+  global_daily_activation_limit: "The shared daily allowance for remote AI is used up. It resets at 00:00 UTC.",
+  daily_activation_limit: "Your account's daily allowance for remote AI is used up. It resets at 00:00 UTC.",
+  quota_exhausted: "Too many connections for now. Try again later.",
+  session_limit_stop_another_session: "Too many apps are connected. Stop one on another device or tab.",
+  signed_out: "Your sign-in has expired. Sign in again to connect.",
+  page_hidden: "Stopped when the page was closed.",
+  page_frozen: "Waiting for this app to return.",
+  credential_changed: "Refreshing this account's connection.",
+  account_changed: "The account changed. Connect again for this account.",
+  offline: "Waiting for a network connection.",
+  reconnect_exhausted: "Automatic reconnect paused. Try again when the connection is stable.",
+  availability_retry_exhausted: "Automatic reconnect paused. Try again when the connection is stable.",
+};
 
-function isCategory(v: unknown): v is Category {
-  return v === "fridge" || v === "pantry" || v === "freezer" || v === "other";
-}
-function isStockLevel(v: unknown): v is StockLevel {
-  return v === "full" || v === "low" || v === "out";
-}
+const CARD = "rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-4 sm:p-5 space-y-3";
 
-function validateCommand(raw: unknown): AiCommand {
-  if (typeof raw !== "object" || raw === null) throw new Error("Payload must be an object");
-  const p = raw as Record<string, unknown>;
-  if (typeof p.action !== "string") throw new Error("Missing action");
-
-  switch (p.action) {
-    case "add_item": {
-      if (typeof p.name !== "string" || !p.name.trim()) throw new Error("add_item requires name");
-      return {
-        action: "add_item",
-        name: p.name.trim(),
-        category: isCategory(p.category) ? p.category : "pantry",
-        stock: isStockLevel(p.stock) ? p.stock : "full",
-        quantity: typeof p.quantity === "string" ? p.quantity : "",
-        note: typeof p.note === "string" ? p.note : "",
-      };
-    }
-    case "update_stock": {
-      if (typeof p.name !== "string" || !p.name.trim()) throw new Error("update_stock requires name");
-      if (!isStockLevel(p.stock)) throw new Error("update_stock requires valid stock level");
-      return { action: "update_stock", name: p.name.trim(), stock: p.stock };
-    }
-    case "mark_need_to_buy": {
-      if (typeof p.name !== "string" || !p.name.trim()) throw new Error("mark_need_to_buy requires name");
-      return { action: "mark_need_to_buy", name: p.name.trim(), value: p.value !== false };
-    }
-    case "mark_restocked": {
-      if (typeof p.name !== "string" || !p.name.trim()) throw new Error("mark_restocked requires name");
-      return { action: "mark_restocked", name: p.name.trim() };
-    }
-    case "delete_item": {
-      if (typeof p.name !== "string" || !p.name.trim()) throw new Error("delete_item requires name");
-      return { action: "delete_item", name: p.name.trim() };
-    }
-    default:
-      throw new Error(`Unknown action: ${p.action}`);
-  }
-}
-
-// ── Log entry ─────────────────────────────────────────────────────────────────
-
-interface LogEntry {
-  id: string;
-  ts: number;
-  kind: "success" | "error" | "info";
-  text: string;
-}
-
-// ── Props ─────────────────────────────────────────────────────────────────────
-
-interface Props {
-  items: PantryItem[];
-  onSave: (items: PantryItem[]) => { ok: boolean; reason?: string };
-}
-
-// ── Component ─────────────────────────────────────────────────────────────────
-
-export default function Assistant({ items, onSave }: Props) {
-  const auth  = useAuth(fas);
-  const toast = useToast();
-
-  const [active, setActive]       = useState(false);
-  const [connState, setConnState] = useState<string>("disconnected");
-  const [log, setLog]             = useState<LogEntry[]>([]);
-  const abortRef = useRef<AbortController | null>(null);
-  const closeRef = useRef<(() => void) | null>(null);
-
-  const itemsRef = useRef<PantryItem[]>(items);
-  useEffect(() => { itemsRef.current = items; }, [items]);
-
-  const addLog = useCallback((kind: LogEntry["kind"], text: string) => {
-    setLog((prev) => [
-      { id: `${Date.now()}-${Math.random()}`, ts: Date.now(), kind, text },
-      ...prev.slice(0, 49),
-    ]);
-  }, []);
-
-  const applyCommand = useCallback((cmd: AiCommand): string => {
-    const current = [...itemsRef.current];
-
-    switch (cmd.action) {
-      case "add_item": {
-        const exists = current.find((i) => i.name.toLowerCase() === cmd.name.toLowerCase());
-        if (exists) throw new Error(`Item "${cmd.name}" already exists`);
-        const newItem: PantryItem = {
-          id: `item-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-          name: cmd.name,
-          category: cmd.category ?? "pantry",
-          stock: cmd.stock ?? "full",
-          quantity: cmd.quantity ?? "",
-          note: cmd.note ?? "",
-          needToBuy: false,
-          updatedAt: Date.now(),
-        };
-        const result = onSave([...current, newItem]);
-        if (!result.ok) throw new Error(result.reason ?? "Save failed");
-        return `Added "${cmd.name}"`;
-      }
-      case "update_stock": {
-        const idx = current.findIndex((i) => i.name.toLowerCase() === cmd.name.toLowerCase());
-        if (idx === -1) throw new Error(`Item "${cmd.name}" not found`);
-        const updated = current.map((i, n) =>
-          n === idx ? { ...i, stock: cmd.stock, updatedAt: Date.now() } : i
-        );
-        const result = onSave(updated);
-        if (!result.ok) throw new Error(result.reason ?? "Save failed");
-        return `Updated "${cmd.name}" stock to ${cmd.stock}`;
-      }
-      case "mark_need_to_buy": {
-        const idx = current.findIndex((i) => i.name.toLowerCase() === cmd.name.toLowerCase());
-        if (idx === -1) throw new Error(`Item "${cmd.name}" not found`);
-        const val = cmd.value !== false;
-        const updated = current.map((i, n) =>
-          n === idx ? { ...i, needToBuy: val, updatedAt: Date.now() } : i
-        );
-        const result = onSave(updated);
-        if (!result.ok) throw new Error(result.reason ?? "Save failed");
-        return `"${cmd.name}" ${val ? "added to" : "removed from"} shopping list`;
-      }
-      case "mark_restocked": {
-        const idx = current.findIndex((i) => i.name.toLowerCase() === cmd.name.toLowerCase());
-        if (idx === -1) throw new Error(`Item "${cmd.name}" not found`);
-        const updated = current.map((i, n) =>
-          n === idx ? { ...i, stock: "full" as const, needToBuy: false, updatedAt: Date.now() } : i
-        );
-        const result = onSave(updated);
-        if (!result.ok) throw new Error(result.reason ?? "Save failed");
-        return `"${cmd.name}" marked as restocked`;
-      }
-      case "delete_item": {
-        const idx = current.findIndex((i) => i.name.toLowerCase() === cmd.name.toLowerCase());
-        if (idx === -1) throw new Error(`Item "${cmd.name}" not found`);
-        const updated = current.filter((_, n) => n !== idx);
-        const result = onSave(updated);
-        if (!result.ok) throw new Error(result.reason ?? "Save failed");
-        return `Deleted "${cmd.name}"`;
-      }
-    }
-  }, [onSave]);
-
-  const handleConnect = useCallback(async () => {
-    if (active) return;
-    setActive(true);
-    setConnState("connecting");
-    addLog("info", "Starting AI assistant session…");
-
-    const ac = new AbortController();
-    abortRef.current = ac;
-
-    try {
-      const { close } = await activateLive(
-        fas,
-        "pantry-ai-assistant",
-        {
-          onState: (state) => {
-            setConnState(state);
-            if (state === "open")  addLog("info", "Session open — AI assistant can now send commands");
-            if (state === "closed") addLog("info", "Session closed");
-          },
-          onError: (err) => {
-            addLog("error", `Connection error: ${err.message ?? String(err)}`);
-          },
-          receive: async (payload: unknown) => {
-            let cmd: AiCommand;
-            try {
-              cmd = validateCommand(payload);
-            } catch (e) {
-              const msg = e instanceof Error ? e.message : String(e);
-              addLog("error", `Invalid command: ${msg}`);
-              throw e;
-            }
-            try {
-              const summary = applyCommand(cmd);
-              addLog("success", `✓ ${summary}`);
-              toast.show(summary, { variant: "success" });
-            } catch (e) {
-              const msg = e instanceof Error ? e.message : String(e);
-              addLog("error", `Command failed: ${msg}`);
-              throw e;
-            }
-          },
-        },
-        { signal: ac.signal }
-      );
-      closeRef.current = close;
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      addLog("error", `Could not start session: ${msg}`);
-      setActive(false);
-      setConnState("disconnected");
-    }
-  }, [active, addLog, applyCommand, toast]);
-
-  const handleDisconnect = useCallback(() => {
-    abortRef.current?.abort();
-    closeRef.current?.();
-    abortRef.current = null;
-    closeRef.current = null;
-    setActive(false);
-    setConnState("disconnected");
-    addLog("info", "Session stopped");
-  }, [addLog]);
-
-  useEffect(() => () => {
-    abortRef.current?.abort();
-    closeRef.current?.();
-  }, []);
-
-  // ── Sign-in gate ──────────────────────────────────────────────────────────
+export default function Assistant({ ai }: { ai: RemoteAi }) {
+  const auth = useAuth(fas);
 
   if (!auth.user) {
     return (
@@ -240,128 +38,103 @@ export default function Assistant({ items, onSave }: Props) {
     );
   }
 
-  const isOpen       = connState === "open";
-  const isConnecting = connState === "connecting";
-
-  const stateDot = isOpen
-    ? "bg-green-500"
-    : isConnecting
-    ? "bg-amber-400 animate-pulse"
-    : "bg-[var(--muted)]";
-
-  const stateLabel = isOpen ? "Connected" : isConnecting ? "Connecting…" : "Disconnected";
+  const open = ai.remote === "open";
+  const connecting = ai.remote === "connecting";
+  const live = open || connecting;
+  const problem = live || !ai.remoteError ? null : (ERRORS[ai.remoteError] ?? `Disconnected (${ai.remoteError}).`);
 
   return (
     <div className="p-4 max-w-2xl mx-auto space-y-4 pb-8">
       <div className="sr-only"><PageHeader title="AI Assistant" /></div>
 
-      {/* Session card */}
-      <div className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-4 sm:p-5 space-y-4">
+      <section className={CARD} aria-label="Remote AI">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${stateDot}`} aria-hidden="true" />
-            <span className="font-semibold text-[var(--ink)]">{stateLabel}</span>
+          <div className="flex items-center gap-2" role="status">
+            <span
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${open ? "bg-green-500" : connecting ? "bg-amber-400 animate-pulse" : "bg-[var(--muted)]"}`}
+              aria-hidden="true"
+            />
+            <span className="font-semibold text-[var(--ink)]">
+              {open ? "Available to your assistant" : connecting ? "Connecting…" : "Not connected"}
+            </span>
           </div>
-          {active ? (
-            <button
-              onClick={handleDisconnect}
-              className="px-4 py-2.5 rounded-xl text-sm font-semibold bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300 hover:bg-red-200 dark:hover:bg-red-900/60 transition-colors min-h-[44px]"
-            >
-              Stop session
-            </button>
-          ) : (
-            <button
-              onClick={handleConnect}
-              className="px-4 py-2.5 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white hover:opacity-90 transition-opacity min-h-[44px]"
-            >
-              Start session
-            </button>
-          )}
+          <button
+            onClick={live ? ai.stop : ai.remoteError === "signed_out" ? auth.signIn : ai.connect}
+            className={`px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors min-h-[44px] ${
+              live
+                ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300 hover:bg-red-200 dark:hover:bg-red-900/60"
+                : "bg-[var(--accent)] text-white hover:opacity-90"
+            }`}
+          >
+            {live ? "Stop" : ai.remoteError === "signed_out" ? "Sign in again" : "Connect remote AI"}
+          </button>
         </div>
 
-        <p className="text-sm text-[var(--muted)] leading-relaxed">
-          When a session is active your AI assistant can send commands to this app on your behalf.
-          Both this app and your assistant must be signed into the same account at the same time.
-          No data is stored on any server — the channel is a live relay only.
-        </p>
+        {problem && <p role="alert" className="text-sm text-[var(--ink)]">{problem}</p>}
 
-        <div className="rounded-xl bg-[var(--panel)] p-3 space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Session topic</p>
-          <code className="block text-sm font-mono text-[var(--ink)] break-all select-all">pantry-ai-assistant</code>
-          <p className="text-xs text-[var(--muted)]">
-            Tell your assistant to connect to this topic in the <strong>pantry-tracker</strong> app.
+        <label className="flex items-center gap-3 cursor-pointer min-h-[44px]">
+          <input
+            type="checkbox"
+            checked={ai.automatic}
+            onChange={(e) => ai.setAutomatic(e.target.checked)}
+            className="w-5 h-5 shrink-0 rounded accent-[var(--accent)]"
+          />
+          <span className="text-sm font-medium text-[var(--ink)]">Connect automatically while this app is open</span>
+        </label>
+        {ai.preferenceError && (
+          <p role="alert" className="text-sm text-[var(--ink)]">
+            {ai.preferenceError === "enable_not_saved"
+              ? "This browser could not save the choice, so it applies only to this visit."
+              : "Access is stopped now, but this browser could not save the choice for future visits."}
           </p>
-        </div>
-      </div>
-
-      {/* Supported commands */}
-      <div className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-4 sm:p-5 space-y-3">
-        <h2 className="font-semibold text-[var(--ink)]">Supported commands</h2>
-        <p className="text-sm text-[var(--muted)]">
-          Your assistant sends JSON over the live session with an <code className="font-mono text-xs bg-[var(--panel)] px-1 py-0.5 rounded">action</code> field:
+        )}
+        <p className="text-sm text-[var(--muted)] leading-relaxed">
+          {ai.automatic
+            ? "Remembered for your account in this browser. Stop turns it off."
+            : "Without this, a connection ends after two minutes without assistant activity."}{" "}
+          Your assistant can read, add, change and delete pantry items while connected, and its provider receives what it
+          reads. Your pantry stays on this device and is not stored on a server.
         </p>
-        <div className="space-y-2">
-          {[
-            { action: "add_item",         desc: "Add a new item (name, category, stock, quantity, note)" },
-            { action: "update_stock",     desc: "Change stock level (full / low / out)" },
-            { action: "mark_need_to_buy", desc: "Add or remove from the shopping list" },
-            { action: "mark_restocked",   desc: "Mark full + clear from shopping list" },
-            { action: "delete_item",      desc: "Remove an item by name" },
-          ].map(({ action, desc }) => (
-            <div key={action} className="flex flex-wrap gap-2 items-start">
-              <code className="shrink-0 text-xs font-mono bg-[var(--panel)] text-[var(--accent)] rounded-lg px-2 py-1">
-                {action}
-              </code>
-              <span className="text-sm text-[var(--muted)]">{desc}</span>
-            </div>
-          ))}
-        </div>
-      </div>
+      </section>
 
-      {/* Activity log */}
-      <div className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-4 sm:p-5 space-y-3">
+      <section className={CARD}>
+        <h2 className="font-semibold text-[var(--ink)]">How to use it</h2>
+        <ol className="list-decimal pl-5 space-y-2 text-sm text-[var(--muted)]">
+          <li>
+            Once: add FreeAppStore to your assistant with the address{" "}
+            <code className="font-mono text-xs text-[var(--ink)] break-all select-all">{MCP_URL}</code>. Sign in with the same
+            account as here, and allow it to read and change live app data.
+          </li>
+          <li>Connect above and keep this app open.</li>
+          <li>Ask your assistant: "List my open FreeAppStore apps, then tell me what I need to buy."</li>
+        </ol>
+        <a href={GUIDE_URL} target="_blank" rel="noopener noreferrer" className="inline-block text-sm font-medium text-[var(--accent)] underline py-2">
+          Steps for Claude, ChatGPT and others
+        </a>
+      </section>
+
+      <section className={CARD}>
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-semibold text-[var(--ink)]">Activity log</h2>
-          {log.length > 0 && (
-            <button
-              onClick={() => setLog([])}
-              className="text-xs text-[var(--muted)] hover:text-[var(--ink)] transition-colors min-h-[36px] px-2"
-            >
+          <h2 className="font-semibold text-[var(--ink)]">Changes by your assistant</h2>
+          {ai.activity.length > 0 && (
+            <button onClick={ai.clearActivity} className="text-xs text-[var(--muted)] hover:text-[var(--ink)] transition-colors min-h-[44px] px-2">
               Clear
             </button>
           )}
         </div>
-
-        {log.length === 0 ? (
-          <p className="text-sm text-[var(--muted)] italic">
-            No activity yet. Start a session and have your assistant send a command.
-          </p>
+        {ai.activity.length === 0 ? (
+          <p className="text-sm text-[var(--muted)]">Nothing yet.</p>
         ) : (
-          <ul
-            className="space-y-1.5 max-h-64 overflow-y-auto"
-            aria-label="Command log"
-            aria-live="polite"
-          >
-            {log.map((entry) => (
-              <li
-                key={entry.id}
-                className={`flex gap-2 items-start text-sm rounded-lg px-3 py-2 ${
-                  entry.kind === "success"
-                    ? "bg-green-50 text-green-800 dark:bg-green-900/20 dark:text-green-300"
-                    : entry.kind === "error"
-                    ? "bg-red-50 text-red-800 dark:bg-red-900/20 dark:text-red-300"
-                    : "bg-[var(--panel)] text-[var(--muted)]"
-                }`}
-              >
-                <span className="shrink-0 text-xs font-mono pt-0.5 opacity-60 whitespace-nowrap">
-                  {new Date(entry.ts).toLocaleTimeString()}
-                </span>
-                <span className="break-words min-w-0">{entry.text}</span>
+          <ul className="space-y-1.5 max-h-64 overflow-y-auto" aria-live="polite">
+            {ai.activity.map((a) => (
+              <li key={a.id} className="flex gap-2 items-start text-sm rounded-lg px-3 py-2 bg-[var(--panel)] text-[var(--ink)]">
+                <span className="shrink-0 text-xs font-mono pt-0.5 text-[var(--muted)]">{new Date(a.at).toLocaleTimeString()}</span>
+                <span className="break-words min-w-0">{a.text}</span>
               </li>
             ))}
           </ul>
         )}
-      </div>
+      </section>
     </div>
   );
 }

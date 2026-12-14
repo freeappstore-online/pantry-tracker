@@ -11,3 +11,15 @@ export interface PantryItem {
   needToBuy: boolean;
   updatedAt: number;
 }
+
+export const CATEGORIES: Category[] = ["fridge", "freezer", "pantry", "other"];
+export const STOCK_LEVELS: StockLevel[] = ["full", "low", "out"];
+
+/** Flagged by hand, or running out */
+export function isOnShoppingList(item: PantryItem): boolean {
+  return item.needToBuy || item.stock !== "full";
+}
+
+export function newItemId(): string {
+  return `item-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}

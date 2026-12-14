@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback } from "react";
 import { PageHeader, useToast } from "@freeappstore/sdk/ui";
-import type { PantryItem } from "../types";
+import { isOnShoppingList, type PantryItem } from "../types";
 
 interface Props {
   items: PantryItem[];
@@ -14,14 +14,14 @@ const STOCK_BADGE: Record<string, string> = {
 
 export default function ShoppingList({ items, onSave }: Props) {
   const toast = useToast();
-  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
 
   const safeItems = items ?? [];
 
   const needToBuy = useMemo(
     () =>
       safeItems
-        .filter((i) => i.needToBuy || i.stock === "out" || i.stock === "low")
+        .filter(isOnShoppingList)
         .sort((a, b) => {
           const order: Record<string, number> = { out: 0, low: 1, full: 2 };
           return (order[a.stock] ?? 2) - (order[b.stock] ?? 2);
@@ -29,8 +29,14 @@ export default function ShoppingList({ items, onSave }: Props) {
     [safeItems]
   );
 
+  // An item can leave the list while ticked: an assistant or another tab restocked or deleted it
+  const checked = useMemo(
+    () => new Set(needToBuy.filter((i) => ticked.has(i.id)).map((i) => i.id)),
+    [needToBuy, ticked]
+  );
+
   const handleCheck = useCallback((id: string) => {
-    setChecked((prev) => {
+    setTicked((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -51,7 +57,7 @@ export default function ShoppingList({ items, onSave }: Props) {
     });
     const result = onSave(updated);
     if (result.ok) {
-      setChecked(new Set());
+      setTicked(new Set());
       toast.show(`${checked.size} item${checked.size !== 1 ? "s" : ""} marked as restocked`, { variant: "success" });
     } else {
       toast.show(result.reason ?? "Could not update items", { variant: "error" });
@@ -59,14 +65,14 @@ export default function ShoppingList({ items, onSave }: Props) {
   }, [checked, safeItems, onSave, toast]);
 
   const handleClearBought = useCallback(() => {
-    setChecked(new Set());
+    setTicked(new Set());
   }, []);
 
   const handleSelectAll = useCallback(() => {
     if (checked.size === needToBuy.length) {
-      setChecked(new Set());
+      setTicked(new Set());
     } else {
-      setChecked(new Set(needToBuy.map((i) => i.id)));
+      setTicked(new Set(needToBuy.map((i) => i.id)));
     }
   }, [checked, needToBuy]);
 

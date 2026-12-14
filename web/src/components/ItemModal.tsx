@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import type { PantryItem, Category, StockLevel } from "../types";
+import { newItemId, type PantryItem, type Category, type StockLevel } from "../types";
 
 interface Props {
   item: PantryItem | null;
@@ -9,7 +9,7 @@ interface Props {
 
 function newItem(): PantryItem {
   return {
-    id: `item-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    id: newItemId(),
     name: "",
     category: "pantry",
     stock: "full",

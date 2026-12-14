@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { PageHeader } from "@freeappstore/sdk/ui";
-import type { PantryItem, Category } from "../types";
+import { isOnShoppingList, type PantryItem, type Category } from "../types";
 
 interface Props {
   items: PantryItem[];
@@ -31,7 +31,7 @@ export default function Overview({ items }: Props) {
     const full      = safeItems.filter((i) => i.stock === "full").length;
     const low       = safeItems.filter((i) => i.stock === "low").length;
     const out       = safeItems.filter((i) => i.stock === "out").length;
-    const needToBuy = safeItems.filter((i) => i.needToBuy || i.stock === "out" || i.stock === "low").length;
+    const needToBuy = safeItems.filter(isOnShoppingList).length;
 
     const byCategory: Record<string, { total: number; low: number; out: number }> = {};
     for (const item of safeItems) {
